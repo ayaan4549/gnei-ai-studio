@@ -22,6 +22,9 @@ Deno.serve(async (req) => {
 
   const body = await req.json().catch(() => ({}));
   if (body.action === "start") {
+    // The monthly GPU cap applies to operator tests too.
+    const { data: allowed, error: capError } = await admin.rpc("gpu_budget_allows_new_job");
+    if (capError || allowed !== true) return json(req, { error: "Monthly GPU budget reached (or could not be checked)." }, 429);
     const prompt = String(body.prompt ?? "").slice(0, 2000);
     const started = Date.now();
     const res = await fetch(`${RUNPOD}/${endpointId}/run`, {
@@ -29,15 +32,20 @@ Deno.serve(async (req) => {
       headers,
       body: JSON.stringify({
         input: { workflow: fluxSchnellWorkflow(prompt, Number(body.seed ?? 42), 1024, 1024) },
-        policy: { executionTimeout: 600000, ttl: 1800000 },
+        policy: { executionTimeout: 300000, ttl: 600000 },
       }),
     });
-    return json(req, { httpStatus: res.status, runpod: await res.json().catch(() => null), startedAt: started });
+    const runpod = await res.clone().json().catch(() => null);
+    if (runpod?.id) await admin.rpc("record_operator_gpu_usage", { _provider_job_id: String(runpod.id), _gpu_seconds: null });
+    return json(req, { httpStatus: res.status, runpod, startedAt: started });
   }
 
   if (body.action === "status") {
     const res = await fetch(`${RUNPOD}/${endpointId}/status/${encodeURIComponent(String(body.id))}`, { headers });
     const status = await res.json().catch(() => null);
+    if (["COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"].includes(status?.status) && Number.isFinite(Number(status.executionTime))) {
+      await admin.rpc("record_operator_gpu_usage", { _provider_job_id: String(body.id), _gpu_seconds: Math.round(Number(status.executionTime) / 10) / 100 });
+    }
     if (status?.status !== "COMPLETED") return json(req, { httpStatus: res.status, status });
     const image = status.output?.images?.[0];
     let storagePath: string | null = null;

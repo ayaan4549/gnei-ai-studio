@@ -81,3 +81,33 @@ Pricing and budget live in `admin_settings.generation_limits`: `signup_credits` 
 
 `gpu-smoke-test` is an operator-only tool (token in `admin_settings.smoke_test_token`) for
 sending a test prompt or checking endpoint health without the app.
+
+## GPU spending cap and cost report
+
+The cap lives in the database, inside `create_generation_job`, which is the only way to
+create a job (users cannot insert jobs directly). Settings are in
+`admin_settings.generation_limits`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `monthly_gpu_budget_usd` | 20 | Hard cap per calendar month (UTC) |
+| `gpu_cost_usd_per_second` | 0.00037 | RunPod price used for estimates (24 GB tier) |
+| `gpu_overhead_seconds_per_job` | 10 | Start-up seconds added to each job's cost |
+| `gpu_max_cost_per_job_usd` | 0.12 | Worst case held for a running job, or booked for a job that never reported back |
+
+A new image is refused when recorded spend + worst case for running jobs + one more
+worst case would exceed the budget. Operator smoke tests are counted too
+(`gpu_operator_usage`). Duplicate requests (same request id) return the existing job
+and are not counted twice. Costs are written once per job, so a retried webhook
+cannot change them. Admins see the report on the Admin page (`admin_gpu_usage()`).
+
+Change the budget:
+
+```sql
+update public.admin_settings
+set value = value || '{"monthly_gpu_budget_usd": 20}'
+where key = 'generation_limits';
+```
+
+The figures are estimates from RunPod's reported execution time. RunPod's billing page
+is the exact amount; compare them monthly and adjust the rate or overhead if needed.
