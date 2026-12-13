@@ -7,6 +7,9 @@ import { StudioLogo } from "@/components/StudioLogo";
 
 type Mode = "login" | "register" | "forgot";
 
+// The app may be served from a sub-path (e.g. a preview host), so build links from the base URL.
+function appBaseUrl() { return new URL(import.meta.env.BASE_URL, window.location.origin).toString(); }
+
 export function AuthPage() {
   const [mode, setMode] = useState<Mode>("login");
   const [displayName, setDisplayName] = useState("");
@@ -29,7 +32,7 @@ export function AuthPage() {
     setError(""); setMessage(""); setBusy(true);
     try {
       if (mode === "forgot") {
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` });
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: new URL("reset-password", appBaseUrl()).toString() });
         if (resetError) throw resetError;
         setMessage("If this account exists, a password reset link is on its way.");
         return;
@@ -39,9 +42,13 @@ export function AuthPage() {
         if (password.length < 8) throw new Error("Use at least 8 characters for your password.");
         const { data, error: signUpError } = await supabase.auth.signUp({
           email, password,
-          options: { emailRedirectTo: window.location.origin, data: { display_name: displayName.trim() } },
+          options: { emailRedirectTo: appBaseUrl(), data: { display_name: displayName.trim() } },
         });
-        if (signUpError) throw signUpError;
+        if (signUpError) {
+          // The private-preview allowlist rejects uninvited emails inside the database.
+          if (/database error saving new user/i.test(signUpError.message)) throw new Error("Studio is in a private preview. Registration is open to invited testers only.");
+          throw signUpError;
+        }
         if (!data.session) {
           setMessage("Your account is ready to confirm. Check your email, then use the confirmation link to sign in.");
           return;
@@ -92,7 +99,7 @@ export function AuthPage() {
             <button className="button-primary w-full" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in to Studio" : mode === "register" ? "Create account" : "Send reset link"}<ArrowRight size={17} /></button>
           </form>
           {mode === "forgot" && <button onClick={() => switchMode("login")} className="mt-6 text-sm text-muted-foreground hover:text-accent">← Back to sign in</button>}
-          <p className="mt-10 text-center text-xs leading-5 text-muted-foreground">A product of <a href="https://gneiai.co.uk" className="text-foreground hover:text-accent">GNEI AI Labs</a>.<br />Phase 2 uses clearly labelled mock creations.</p>
+          <p className="mt-10 text-center text-xs leading-5 text-muted-foreground">A product of <a href="https://gneiai.co.uk" className="text-foreground hover:text-accent">GNEI AI Labs</a>.<br />Private preview for invited testers.</p>
         </div>
       </main>
     </div>

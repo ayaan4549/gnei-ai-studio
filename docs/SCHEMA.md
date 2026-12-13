@@ -19,14 +19,14 @@ Private prompt jobs with `user_id`, `kind` (`image`/`video`), `prompt`, `status`
 - Creator: read their own jobs. Jobs are created only through `create_generation_job()`, which checks sign-in, suspension, input, per-user and global daily limits, and the active-job cap, and is idempotent per request id.
 - Creator cannot insert or change jobs directly.
 - Admin: read all jobs.
-- Backend worker: full access for the authenticated mock transition.
+- Backend worker: full access to move jobs through their states (RunPod images, mock video).
 
 ### `public.creations`
 Private library records with `user_id`, optional unique `job_id`, `kind`, `title`, `prompt`, JSON `result`, `is_favorite` and timestamps.
 - Creator: read and delete their own records; column grants limit updates to `title` and `is_favorite`.
 - Creator cannot directly insert results or edit `user_id`, `job_id`, `kind` or `result`.
 - Admin: read all creations.
-- Backend worker: full access for mock result creation.
+- Backend worker: creates result rows when a job completes.
 
 ## Enforcement
 Every table has RLS enabled. Policies use `(select auth.uid())`; the `has_role` helper is `SECURITY DEFINER`, revoked from public/anonymous and granted only to authenticated/service roles. Indexes cover user-and-date library/job lookups and admin newest-first lists.

@@ -1,4 +1,5 @@
 \set ON_ERROR_STOP 0
+update public.admin_settings set value = 'false'::jsonb where key = 'signup_allowlist_enabled';
 insert into auth.users (id, raw_user_meta_data) values ('11111111-1111-1111-1111-111111111111','{"display_name":"A"}'),('22222222-2222-2222-2222-222222222222','{}');
 create or replace function pg_temp.as_user(u text) returns void language plpgsql as $$ begin perform set_config('request.jwt.claim.sub', u, false); end $$;
 select pg_temp.as_user('11111111-1111-1111-1111-111111111111');

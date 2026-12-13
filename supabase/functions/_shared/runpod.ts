@@ -87,8 +87,17 @@ export async function finalizeFromRunpod(admin: SupabaseClient, payload: Record<
   if (!job) return "unknown-job";
   if (job.status !== "processing" && job.status !== "queued") return "already-final";
 
+  const reportedMs = Number(payload.executionTime ?? NaN);
+  const recordFailureCost = () => admin.rpc("record_gpu_cost", {
+    _job_id: job.id,
+    _gpu_seconds: Number.isFinite(reportedMs) ? Math.round(reportedMs / 10) / 100 : null,
+    // No duration reported: book the worst case, because RunPod may still have billed it.
+    _estimated: !Number.isFinite(reportedMs),
+  });
+
   if (FINAL_FAILURES.has(status)) {
     console.error("runpod job failed", job.id, status, payload.error);
+    await recordFailureCost();
     await admin.rpc("fail_generation_job", { _job_id: job.id, _message: "The image could not be generated. Your credit was refunded." });
     return "failed";
   }
@@ -97,6 +106,7 @@ export async function finalizeFromRunpod(admin: SupabaseClient, payload: Record<
   const output = (payload.output ?? {}) as { images?: Array<{ type?: string; data?: string }> };
   const image = output.images?.[0];
   if (image?.type !== "base64" || typeof image.data !== "string") {
+    await recordFailureCost();
     await admin.rpc("fail_generation_job", { _job_id: job.id, _message: "The GPU returned no image. Your credit was refunded." });
     return "failed";
   }
@@ -113,7 +123,6 @@ export async function finalizeFromRunpod(admin: SupabaseClient, payload: Record<
 
   const executionMs = Number(payload.executionTime ?? 0);
   const gpuSeconds = Math.round(executionMs / 10) / 100;
-  const rate = Number(((await setting(admin, "generation_limits")) as Record<string, unknown> | null)?.gpu_cost_usd_per_second ?? 0);
   const settings = job.settings as Record<string, unknown>;
   const { error } = await admin.rpc("complete_generation_job", {
     _job_id: job.id,
@@ -123,7 +132,7 @@ export async function finalizeFromRunpod(admin: SupabaseClient, payload: Record<
     _mime_type: "image/png",
     _model: IMAGE_MODEL,
     _gpu_seconds: gpuSeconds,
-    _cost_usd: Math.round(gpuSeconds * rate * 100000) / 100000,
+    _cost_usd: null, // derived in the database (rate + overhead settings)
   });
   if (error) {
     console.error("complete failed", job.id, error);

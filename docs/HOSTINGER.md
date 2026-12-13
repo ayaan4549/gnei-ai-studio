@@ -12,5 +12,5 @@ Do not deploy until GNEI AI Labs approves a production release.
 
 For Apache/LiteSpeed hosting, the SPA fallback commonly uses `.htaccess`; confirm the exact Hostinger plan and document-root convention before adding it. No production configuration has been applied in Phase 2.
 
-## Future engine hand-off
-Replace only the mock worker's completion internals with an authenticated, durable job dispatcher. Validate quotas and ownership server-side, keep ComfyUI/GPU credentials in backend secrets, store outputs privately, and make worker callbacks idempotent. Do not expose GPU or storage credentials to the browser.
+## Generation engine
+Image generation now runs through RunPod from Supabase Edge Functions (see `docs/SETUP.md`). No GPU or storage credentials reach the browser.

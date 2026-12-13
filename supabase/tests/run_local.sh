@@ -10,3 +10,4 @@ trap 'dropdb "$db"' EXIT
 psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/tests/local_supabase_stub.sql
 for f in supabase/migrations/*.sql; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f "$f"; done
 psql -q -d "$db" -f supabase/tests/limits_and_isolation.test.sql
+psql -q -d "$db" -f supabase/tests/gpu_cap.test.sql
