@@ -24,7 +24,7 @@ the four public tables; that is not needed here.
 
 ## Manual checks after setup
 - Register, confirm email, sign in, sign out, reset password.
-- Create a mock image: it appears in My Creations even if the tab is closed straight after submitting.
+- Generate an image: it appears in My Creations even if the tab is closed straight after submitting.
 - An 11th image in 24 hours is refused with a clear message.
 - A second user sees none of the first user's jobs, creations or files.
 - Delete account removes the user and their creations.

@@ -4,8 +4,10 @@ The GNEI AI Studio web application, owned by GNEI AI Labs. This repository is
 separate from the GNEI AI Labs website (`gnei-ai-labs`) and has its own
 Supabase project.
 
-**Current status:** generation is **mock only**. No AI model, GPU or payment
-service is connected yet. Nothing is deployed to production.
+**Current status:** image generation is **real** (FLUX.1 Schnell on a RunPod
+serverless GPU, called only from Supabase Edge Functions). Video generation is
+still a labelled mock. No payments. Nothing is deployed to production; a private
+preview for invited testers runs on GitHub Pages (see `docs/PREVIEW.md`).
 
 ## What is here
 
@@ -13,7 +15,9 @@ service is connected yet. Nothing is deployed to production.
 |---|---|
 | `src/` | React + Vite + TypeScript + Tailwind front end |
 | `supabase/migrations/` | Database schema, security rules and storage bucket, in order |
-| `supabase/functions/submit-generation` | Creates a job (with limits) and runs it in the background |
+| `supabase/functions/submit-generation` | Creates a job (limits, credits) and sends images to RunPod; video stays mock |
+| `supabase/functions/generation-webhook`, `reconcile-generations` | Finish RunPod jobs and save images to private storage |
+| `supabase/functions/gpu-smoke-test` | Operator-only one-image GPU check |
 | `supabase/functions/delete-account` | Deletes a user's files and account |
 | `supabase/tests/` | Local SQL checks for limits, isolation and storage rules |
 | `docs/` | Setup, schema, migration, deployment notes |
