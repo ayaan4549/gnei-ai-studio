@@ -1,0 +1,7 @@
+# Local Supabase CLI configuration for GNEI AI Studio.
+# Link to the hosted project with: supabase link --project-ref <ref>
+project_id = "gnei-ai-studio"
+
+[auth]
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/reset-password"]
