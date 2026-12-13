@@ -1,47 +1,83 @@
-# GNEI AI Studio setup
+# Setup
 
-## Architecture
-- Parent website: https://gneiai.co.uk (unchanged by this application)
-- Proposed Studio origin: https://studio.gneiai.co.uk
-- Frontend: this standalone `studio/` React + Vite + TypeScript app
-- Backend: the dedicated Lovable Cloud project provisioned for Studio
-- Generation: authenticated mock worker only; no AI APIs or GPU services
+## 1. Environment variables
 
-## Local development
-1. Install Bun.
-2. Keep the supplied public project-level `.env` beside the `studio/` directory. It contains only the Cloud browser URL, project identifier and publishable key; it contains no service-role or database password.
-3. Run `cd studio && bun install && bun run dev`.
-4. Open `http://localhost:5173`.
-5. Register with a real inbox. Email confirmation is required before the first sign-in.
+### Browser (`.env`, safe to expose)
+| Name | Where to find it |
+|---|---|
+| `VITE_SUPABASE_URL` | Supabase > Project Settings > API > Project URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase > Project Settings > API Keys > publishable key (`sb_publishable_…`) |
+| `VITE_SUPABASE_PROJECT_ID` | The project ref (the part before `.supabase.co`) |
 
-For a separate standalone checkout, copy `.env.example` to a project-level `.env` and supply the public values for Studio's own Cloud backend. Never use credentials from another GNEI product.
+### Backend function secrets (Supabase > Edge Functions > Secrets)
+| Name | Needed | Notes |
+|---|---|---|
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Yes | Provided automatically by Supabase. Never put the service role key in `.env` or the browser. |
+| `STUDIO_ALLOWED_ORIGINS` | Recommended | Comma-separated, e.g. `https://studio.gneiai.co.uk,http://localhost:5173`. If empty, any origin may call the functions (they still require a signed-in user). |
+| `RUNPOD_API_KEY`, `RUNPOD_ENDPOINT_ID` | Yes, for images | RunPod serverless endpoint running `runpod/worker-comfyui:5.10.0-flux1-schnell` (Active workers 0, Max workers 1). |
 
-## Registration and recovery
-- Registration collects display name, email and password. A database trigger creates the profile and ordinary `user` role.
-- The confirmation link returns to the application's origin.
-- Password recovery links to `/reset-password`; that route is intentionally public.
-- Signed-in password changes require the current password. Leaked-password protection is enabled.
+## 2. Database
 
-## First administrator
-Ordinary users cannot grant themselves roles. After creating the intended administrator account, obtain that user's UUID from the Cloud Users area, then run this one-time backend SQL as a privileged operator:
+With the [Supabase CLI](https://supabase.com/docs/guides/cli):
+
+```bash
+supabase login
+supabase link --project-ref <project-ref>
+supabase db push                 # applies supabase/migrations in order
+supabase functions deploy submit-generation
+supabase functions deploy delete-account
+```
+
+Migrations:
+1. `20261213150000_studio_foundation.sql`: profiles, roles, jobs, creations, Row Level Security.
+2. `20261213190000_jobs_limits_storage.sql`: server-side job creation with limits, admin settings, account suspension, cost columns, stale-job sweeper (pg_cron, every 5 minutes), private `creations` storage bucket.
+
+## 3. Auth settings (Supabase > Authentication)
+- Site URL: `http://localhost:5173` for development; `https://studio.gneiai.co.uk` only once deployment is approved.
+- Redirect URLs: add `<origin>/reset-password`.
+- Email confirmation: on. The built-in email sender is rate-limited and meant for testing; a real SMTP provider is needed before public launch.
+
+## 4. First administrator
+After signing up, run once in the SQL editor:
 
 ```sql
 insert into public.user_roles (user_id, role)
-values ('PASTE_STUDIO_USER_UUID', 'admin')
+values ('<user uuid from Authentication > Users>', 'admin')
 on conflict do nothing;
 ```
 
-Do not put an administrator UUID, role grant or credential in browser code. Remove the role with a protected backend operation when access is no longer needed.
-
-## Mock generation
-The browser inserts a `queued` job. The `mock-generation` function validates the bearer token, reads the job through the caller's RLS-scoped connection, verifies ownership and queued state, then uses the backend worker role to create a labelled mock result. It has no provider credentials and makes no external AI calls.
-
-## Verification commands
-```bash
-cd studio
-bun run test
-bun run typecheck
-bun run build
+## 5. Changing limits
+```sql
+update public.admin_settings
+set value = value || '{"image_per_user_per_day": 5}'
+where key = 'generation_limits';
+-- Emergency stop for all generation:
+update public.admin_settings
+set value = value || '{"generation_enabled": false}'
+where key = 'generation_limits';
 ```
 
-The production output is `studio/dist/`. Do not deploy until separately approved.
+## 6. Suspending a user
+```sql
+update public.profiles set suspended_at = now(), suspension_reason = '...' where id = '<uuid>';
+```
+
+## 7. Real image generation (RunPod)
+Flow: `submit-generation` reserves 1 credit and sends the job to RunPod with a webhook to
+`generation-webhook`. The webhook stores the PNG at `creations/<user_id>/<job_id>.png` and
+completes the job. If the webhook is lost, pg_cron calls `reconcile-generations` every 30 s
+while GPU jobs are running. Failures refund the credit; jobs stuck 15 min are failed and refunded.
+
+One-time SQL after deploying (values are project-specific, not in migrations):
+```sql
+insert into public.admin_settings (key, value) values
+ ('functions_base_url', to_jsonb('https://<project-ref>.supabase.co/functions/v1'::text)),
+ ('worker_token', to_jsonb(encode(extensions.gen_random_bytes(32),'hex')))
+on conflict (key) do nothing;
+```
+Pricing and budget live in `admin_settings.generation_limits`: `signup_credits` (10),
+`image_credit_cost` (1), `monthly_gpu_budget_usd` (20, a hard stop), `gpu_cost_usd_per_second`
+(0.00037, a conservative estimate used for the recorded cost).
+
+`gpu-smoke-test` is an operator-only tool (token in `admin_settings.smoke_test_token`) for
+sending a test prompt or checking endpoint health without the app.

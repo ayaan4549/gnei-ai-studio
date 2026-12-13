@@ -5,3 +5,22 @@ project_id = "gnei-ai-studio"
 [auth]
 site_url = "http://localhost:5173"
 additional_redirect_urls = ["http://localhost:5173/reset-password"]
+
+# These functions verify the caller's token themselves (works with the new
+# publishable/secret API keys), so the gateway check is turned off.
+[functions.submit-generation]
+verify_jwt = false
+
+[functions.delete-account]
+verify_jwt = false
+
+# Operator-only GPU test; checks x-smoke-token against admin_settings itself.
+[functions.gpu-smoke-test]
+verify_jwt = false
+
+# Called by RunPod (token in URL) and by pg_cron (token header); they check it themselves.
+[functions.generation-webhook]
+verify_jwt = false
+
+[functions.reconcile-generations]
+verify_jwt = false

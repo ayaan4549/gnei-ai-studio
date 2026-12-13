@@ -30,7 +30,7 @@ export function DashboardPage() {
     void load();
   }, [user]);
 
-  const stats = [{ label: "My creations", value: counts.creations, icon: Folder }, { label: "Mock jobs", value: counts.jobs, icon: Clock3 }, { label: "Favourites", value: counts.favourites, icon: Sparkles }];
+  const stats = [{ label: "My creations", value: counts.creations, icon: Folder }, { label: "Jobs", value: counts.jobs, icon: Clock3 }, { label: "Favourites", value: counts.favourites, icon: Sparkles }];
 
   return (
     <>
