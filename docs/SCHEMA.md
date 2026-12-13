@@ -1,0 +1,37 @@
+# Studio database and access rules
+
+## Tables
+
+### `public.profiles`
+One row per Studio account: `id`, `display_name`, optional `avatar_url`, `preferred_aspect_ratio`, `email_updates`, `created_at`, `updated_at`.
+- Creator: read, insert and update only their own profile.
+- Admin: read all profiles; no admin edit policy.
+- Anonymous: no grants or policies.
+
+### `public.user_roles`
+Separate role assignments using `admin` or `user`, unique per user/role.
+- Creator: read only their own assignments.
+- Admin: read assignments.
+- No browser insert, update or delete grants. The signup trigger assigns `user`; privileged backend SQL grants the first admin.
+
+### `public.generation_jobs`
+Private prompt jobs with `user_id`, `kind` (`image`/`video`), `prompt`, `status` (`queued`/`processing`/`completed`/`failed`), JSON `settings`, error and timestamp fields.
+- Creator: insert only their own `queued` jobs and read their own jobs.
+- Creator cannot advance job status through table grants.
+- Admin: read all jobs.
+- Backend worker: full access for the authenticated mock transition.
+
+### `public.creations`
+Private library records with `user_id`, optional unique `job_id`, `kind`, `title`, `prompt`, JSON `result`, `is_favorite` and timestamps.
+- Creator: read and delete their own records; column grants limit updates to `title` and `is_favorite`.
+- Creator cannot directly insert results or edit `user_id`, `job_id`, `kind` or `result`.
+- Admin: read all creations.
+- Backend worker: full access for mock result creation.
+
+## Enforcement
+Every table has RLS enabled. Policies use `(select auth.uid())`; the `has_role` helper is `SECURITY DEFINER`, revoked from public/anonymous and granted only to authenticated/service roles. Indexes cover user-and-date library/job lookups and admin newest-first lists.
+
+The authoritative migration is `drizzle/migrations/0000_create_studio_foundation.sql`. Apply later schema changes through new migrations rather than editing applied history.
+
+## Privacy and lifecycle
+Profiles and roles cascade on auth-account deletion. Jobs and creations reference `profiles` and cascade with that profile. No anonymous table grants exist. Email addresses remain in the managed auth system rather than being copied into public profiles.
