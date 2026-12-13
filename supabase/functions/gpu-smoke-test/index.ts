@@ -57,9 +57,43 @@ Deno.serve(async (req) => {
     });
   }
 
+  if (body.action === "signed-url") {
+    const path = String(body.path ?? "");
+    if (!path.startsWith("_smoke-tests/")) return json(req, { error: "Only smoke-test files" }, 400);
+    const { data, error } = await admin.storage.from("creations").createSignedUrl(path, 60 * 60 * 24);
+    return json(req, error ? { error: error.message } : { url: data.signedUrl });
+  }
+
   if (body.action === "health") {
     const res = await fetch(`${RUNPOD}/${endpointId}/health`, { headers });
     return json(req, { httpStatus: res.status, health: await res.json().catch(() => null) });
+  }
+
+  // Endpoint configuration (management API). Only GPU types and CUDA versions can be
+  // changed here, and worker limits are forced to min 0 / max 1 to cap spending.
+  const REST = "https://rest.runpod.io/v1/endpoints";
+  const summarise = (e: Record<string, unknown> | null) => e && ({
+    id: e.id, name: e.name, gpuTypeIds: e.gpuTypeIds, gpuCount: e.gpuCount, allowedCudaVersions: e.allowedCudaVersions,
+    minCudaVersion: e.minCudaVersion, dataCenterIds: e.dataCenterIds, workersMin: e.workersMin, workersMax: e.workersMax,
+    idleTimeout: e.idleTimeout, executionTimeoutMs: e.executionTimeoutMs, flashboot: e.flashboot, networkVolumeId: e.networkVolumeId,
+  });
+  if (body.action === "endpoint-get") {
+    const res = await fetch(`${REST}/${endpointId}`, { headers });
+    const text = await res.text();
+    let parsed: Record<string, unknown> | null = null;
+    try { parsed = JSON.parse(text); } catch { /* not JSON */ }
+    return json(req, { httpStatus: res.status, endpoint: parsed ? summarise(parsed) : text.slice(0, 300) });
+  }
+  if (body.action === "endpoint-update") {
+    const patch: Record<string, unknown> = { workersMin: 0, workersMax: 1 };
+    if (Array.isArray(body.gpuTypeIds)) patch.gpuTypeIds = body.gpuTypeIds.map(String).slice(0, 10);
+    if (Array.isArray(body.allowedCudaVersions)) patch.allowedCudaVersions = body.allowedCudaVersions.map(String);
+    if (Array.isArray(body.dataCenterIds)) patch.dataCenterIds = body.dataCenterIds.map(String);
+    const res = await fetch(`${REST}/${endpointId}`, { method: "PATCH", headers, body: JSON.stringify(patch) });
+    const text = await res.text();
+    let parsed: Record<string, unknown> | null = null;
+    try { parsed = JSON.parse(text); } catch { /* not JSON */ }
+    return json(req, { httpStatus: res.status, sent: patch, endpoint: parsed ? summarise(parsed) : text.slice(0, 500) });
   }
 
   return json(req, { error: "Unknown action" }, 400);
