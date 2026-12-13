@@ -18,10 +18,10 @@ export function DashboardPage() {
     if (!user) return;
     const load = async () => {
       const [creations, jobs, favourites, recentResult] = await Promise.all([
-        supabase.from("creations").select("id", { count: "exact", head: true }),
-        supabase.from("generation_jobs").select("id", { count: "exact", head: true }),
-        supabase.from("creations").select("id", { count: "exact", head: true }).eq("is_favorite", true),
-        supabase.from("creations").select("*").order("created_at", { ascending: false }).limit(3),
+        supabase.from("creations").select("id", { count: "exact", head: true }).eq("user_id", user.id),
+        supabase.from("generation_jobs").select("id", { count: "exact", head: true }).eq("user_id", user.id),
+        supabase.from("creations").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("is_favorite", true),
+        supabase.from("creations").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(3),
       ]);
       setCounts({ creations: creations.count ?? 0, jobs: jobs.count ?? 0, favourites: favourites.count ?? 0 });
       setRecent((recentResult.data as Creation[]) ?? []);

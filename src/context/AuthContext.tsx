@@ -23,7 +23,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [roles, setRoles] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -46,6 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user?.id) {
       setProfile(null);
       setRoles([]);
+      setProfileLoading(false);
       return;
     }
     setProfileLoading(true);

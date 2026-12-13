@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Folder, Heart, Image, Plus, Trash2, Video, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/context/AuthContext";
 import { PageHeader } from "@/components/PageHeader";
 import { MockArtwork } from "@/components/MockArtwork";
 import type { Creation } from "@/types";
@@ -9,6 +10,7 @@ import type { Creation } from "@/types";
 type Filter = "all" | "image" | "video" | "favourites";
 
 export function LibraryPage() {
+  const { user } = useAuth();
   const [creations, setCreations] = useState<Creation[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
   const [selected, setSelected] = useState<Creation | null>(null);
@@ -16,12 +18,13 @@ export function LibraryPage() {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
+    if (!user) return;
     setLoading(true);
-    const { data, error: loadError } = await supabase.from("creations").select("*").order("created_at", { ascending: false });
+    const { data, error: loadError } = await supabase.from("creations").select("*").eq("user_id", user.id).order("created_at", { ascending: false });
     if (loadError) setError(loadError.message);
     setCreations((data as Creation[]) ?? []);
     setLoading(false);
-  }, []);
+  }, [user]);
   useEffect(() => { void load(); }, [load]);
 
   const filtered = useMemo(() => creations.filter((item) => filter === "all" || (filter === "favourites" ? item.is_favorite : item.kind === filter)), [creations, filter]);

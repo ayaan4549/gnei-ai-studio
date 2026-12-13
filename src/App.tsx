@@ -20,8 +20,8 @@ function ProtectedRoutes() {
 }
 
 function AdminOnly() {
-  const { isAdmin, loading, profileLoading } = useAuth();
-  if (loading || profileLoading) return <LoadingScreen />;
+  const { isAdmin, loading, profileLoading, profile, user } = useAuth();
+  if (loading || profileLoading || (user && profile?.id !== user.id)) return <LoadingScreen />;
   return isAdmin ? <AdminPage /> : <Navigate to="/dashboard" replace />;
 }
 
