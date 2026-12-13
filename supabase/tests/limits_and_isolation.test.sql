@@ -50,3 +50,39 @@ reset role;
 \echo T15 stale sweeper
 update public.generation_jobs set status='processing', started_at=now()-interval '1 hour' where prompt='fox video';
 select public.fail_stale_generation_jobs();
+\echo C1 credits: new user C gets 10 starter credits; image job reserves 1
+reset role;
+insert into auth.users (id) values ('33333333-3333-3333-3333-333333333333');
+select pg_temp.as_user('33333333-3333-3333-3333-333333333333'); set role authenticated;
+select balance as c_balance_before from public.credit_wallets;
+select (public.create_generation_job('image','credit fox','{}','cccccccc-0000-0000-0000-000000000001')).credits_reserved;
+select balance as c_balance_after_reserve from public.credit_wallets;
+\echo C2 user cannot change own balance
+update public.credit_wallets set balance = 999;
+reset role;
+\echo C3 failure refunds once (second call is a no-op)
+select public.fail_generation_job((select id from public.generation_jobs where idempotency_key='cccccccc-0000-0000-0000-000000000001'), 'boom');
+select public.fail_generation_job((select id from public.generation_jobs where idempotency_key='cccccccc-0000-0000-0000-000000000001'), 'boom');
+select balance as c_balance_after_refund from public.credit_wallets where user_id='33333333-3333-3333-3333-333333333333';
+\echo C4 completion creates exactly one creation, charge recorded, credits stay spent
+select pg_temp.as_user('33333333-3333-3333-3333-333333333333'); set role authenticated;
+select public.create_generation_job('image','credit fox 2','{}','cccccccc-0000-0000-0000-000000000002') is not null as created;
+reset role;
+select public.complete_generation_job((select id from public.generation_jobs where idempotency_key='cccccccc-0000-0000-0000-000000000002'),'t','{}','33333333-3333-3333-3333-333333333333/x.png','image/png','flux1-schnell',20,0.0074) is not null as completed;
+select public.complete_generation_job((select id from public.generation_jobs where idempotency_key='cccccccc-0000-0000-0000-000000000002'),'t','{}','33333333-3333-3333-3333-333333333333/x.png','image/png','flux1-schnell',20,0.0074) is not null as completed_again;
+select count(*) as c_creations from public.creations where user_id='33333333-3333-3333-3333-333333333333';
+select string_agg(kind::text || ':' || amount, ',' order by created_at) as c_ledger from public.credit_transactions where user_id='33333333-3333-3333-3333-333333333333';
+select balance as c_final_balance from public.credit_wallets where user_id='33333333-3333-3333-3333-333333333333';
+\echo C5 out of credits
+update public.credit_wallets set balance = 0 where user_id='33333333-3333-3333-3333-333333333333';
+select pg_temp.as_user('33333333-3333-3333-3333-333333333333'); set role authenticated;
+select public.create_generation_job('image','broke fox','{}',gen_random_uuid());
+\echo C6 user cannot call completion/fail functions
+select public.fail_generation_job(gen_random_uuid(), 'x');
+reset role;
+\echo C7 monthly budget cap blocks new jobs
+update public.admin_settings set value = value || '{"monthly_gpu_budget_usd": 0.001}' where key='generation_limits';
+update public.credit_wallets set balance = 5 where user_id='33333333-3333-3333-3333-333333333333';
+select pg_temp.as_user('33333333-3333-3333-3333-333333333333'); set role authenticated;
+select public.create_generation_job('image','budget fox','{}',gen_random_uuid());
+reset role;

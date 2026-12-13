@@ -17,3 +17,10 @@ verify_jwt = false
 # Operator-only GPU test; checks x-smoke-token against admin_settings itself.
 [functions.gpu-smoke-test]
 verify_jwt = false
+
+# Called by RunPod (token in URL) and by pg_cron (token header); they check it themselves.
+[functions.generation-webhook]
+verify_jwt = false
+
+[functions.reconcile-generations]
+verify_jwt = false

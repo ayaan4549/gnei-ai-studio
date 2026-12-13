@@ -14,7 +14,7 @@
 |---|---|---|
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Yes | Provided automatically by Supabase. Never put the service role key in `.env` or the browser. |
 | `STUDIO_ALLOWED_ORIGINS` | Recommended | Comma-separated, e.g. `https://studio.gneiai.co.uk,http://localhost:5173`. If empty, any origin may call the functions (they still require a signed-in user). |
-| `RUNPOD_API_KEY`, `RUNPOD_ENDPOINT_ID` | Phase 2 only | Not used yet. |
+| `RUNPOD_API_KEY`, `RUNPOD_ENDPOINT_ID` | Yes, for images | RunPod serverless endpoint running `runpod/worker-comfyui:5.10.0-flux1-schnell` (Active workers 0, Max workers 1). |
 
 ## 2. Database
 
@@ -61,3 +61,23 @@ where key = 'generation_limits';
 ```sql
 update public.profiles set suspended_at = now(), suspension_reason = '...' where id = '<uuid>';
 ```
+
+## 7. Real image generation (RunPod)
+Flow: `submit-generation` reserves 1 credit and sends the job to RunPod with a webhook to
+`generation-webhook`. The webhook stores the PNG at `creations/<user_id>/<job_id>.png` and
+completes the job. If the webhook is lost, pg_cron calls `reconcile-generations` every 30 s
+while GPU jobs are running. Failures refund the credit; jobs stuck 15 min are failed and refunded.
+
+One-time SQL after deploying (values are project-specific, not in migrations):
+```sql
+insert into public.admin_settings (key, value) values
+ ('functions_base_url', to_jsonb('https://<project-ref>.supabase.co/functions/v1'::text)),
+ ('worker_token', to_jsonb(encode(extensions.gen_random_bytes(32),'hex')))
+on conflict (key) do nothing;
+```
+Pricing and budget live in `admin_settings.generation_limits`: `signup_credits` (10),
+`image_credit_cost` (1), `monthly_gpu_budget_usd` (20, a hard stop), `gpu_cost_usd_per_second`
+(0.00037, a conservative estimate used for the recorded cost).
+
+`gpu-smoke-test` is an operator-only tool (token in `admin_settings.smoke_test_token`) for
+sending a test prompt or checking endpoint health without the app.

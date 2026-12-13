@@ -1,6 +1,7 @@
 import { z } from "npm:zod@3.25.76";
 import { authenticate, corsHeaders, json, serviceClient } from "../_shared/http.ts";
 import { runMockJob, type ClaimedJob } from "../_shared/mock.ts";
+import { dispatchImageJob, runpodConfigured } from "../_shared/runpod.ts";
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -47,8 +48,13 @@ Deno.serve(async (req) => {
 
   // Claim the job exactly once. A retried request for the same job finds it already claimed.
   const worker = serviceClient();
+  const useGpu = kind === "image";
+  if (useGpu && !runpodConfigured()) {
+    await worker.rpc("fail_generation_job", { _job_id: job.id, _message: "Image generation is not configured." });
+    return json(req, { error: "Image generation is temporarily unavailable. Your credit was refunded." }, 503);
+  }
   const { data: claimed, error: claimError } = await worker.from("generation_jobs")
-    .update({ status: "processing", started_at: new Date().toISOString(), attempts: 1, provider: "mock" })
+    .update({ status: "processing", started_at: new Date().toISOString(), attempts: 1, provider: useGpu ? "runpod" : "mock" })
     .eq("id", job.id).eq("status", "queued").eq("attempts", 0)
     .select("id, user_id, kind, prompt, settings").maybeSingle();
   if (claimError) {
@@ -56,11 +62,21 @@ Deno.serve(async (req) => {
     return json(req, { error: "The job could not be started." }, 500);
   }
 
-  if (claimed) {
-    // TODO(phase 2): when kind === "image" and RunPod is configured, dispatch to the GPU
-    // endpoint here instead, with a webhook that uploads the result to private storage.
+  if (claimed && useGpu) {
+    // Real image: hand the job to the RunPod queue. The result arrives by webhook
+    // (with a 30-second polling safety net), so the browser can close at any time.
+    try {
+      const providerJobId = await dispatchImageJob(worker, claimed as ClaimedJob);
+      await worker.from("generation_jobs").update({ provider_job_id: providerJobId }).eq("id", claimed.id);
+    } catch (dispatchError) {
+      console.error("dispatch failed", claimed.id, dispatchError);
+      await worker.rpc("fail_generation_job", { _job_id: claimed.id, _message: "The GPU service could not accept the job. Your credit was refunded." });
+      return json(req, { error: "The GPU service is unavailable right now. Your credit was refunded." }, 502);
+    }
+  } else if (claimed) {
+    // Video is still mock-only.
     EdgeRuntime.waitUntil(runMockJob(worker, claimed as ClaimedJob));
   }
 
-  return json(req, { job: { id: job.id, status: claimed ? "processing" : job.status }, mock: true }, 202);
+  return json(req, { job: { id: job.id, status: claimed ? "processing" : job.status }, mock: !useGpu }, 202);
 });
