@@ -13,3 +13,7 @@ verify_jwt = false
 
 [functions.delete-account]
 verify_jwt = false
+
+# Operator-only GPU test; checks x-smoke-token against admin_settings itself.
+[functions.gpu-smoke-test]
+verify_jwt = false
