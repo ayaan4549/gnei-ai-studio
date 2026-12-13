@@ -1,12 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, CheckCircle2, Image, Info, Loader2, Video } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { submitGeneration, waitForJob } from "@/lib/functions";
 import { useAuth } from "@/context/AuthContext";
 import { PageHeader } from "@/components/PageHeader";
 import { MockArtwork } from "@/components/MockArtwork";
 import { ASPECT_RATIOS, VIDEO_DURATIONS, validatePrompt, validateStudioSettings } from "@/lib/validation";
-import type { CreationKind, GenerationJob } from "@/types";
+import type { CreationKind } from "@/types";
 
 const styles = {
   image: ["Cinematic", "Editorial", "Product", "Surreal", "Minimal"],
@@ -24,6 +24,10 @@ export function CreationStudioPage({ kind }: { kind: CreationKind }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [complete, setComplete] = useState(false);
+  const [notice, setNotice] = useState("");
+  // One request id per distinct submission, so a retry after a network error cannot create a duplicate job.
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  useEffect(() => { setRequestId(crypto.randomUUID()); }, [prompt, style, aspectRatio, duration]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -31,15 +35,21 @@ export function CreationStudioPage({ kind }: { kind: CreationKind }) {
     const settingsError = validateStudioSettings(kind, aspectRatio, duration);
     if (promptError || settingsError) { setError(promptError || settingsError || ""); return; }
     if (!user) return;
-    setBusy(true); setError(""); setComplete(false);
+    setBusy(true); setError(""); setNotice(""); setComplete(false);
     const settings = { style, aspectRatio, ...(isImage ? {} : { duration }) };
-    const { data: job, error: insertError } = await supabase.from("generation_jobs").insert({ user_id: user.id, kind, prompt: prompt.trim(), settings }).select().single();
-    if (insertError || !job) {
-      setError(insertError?.message || "The mock job could not be created."); setBusy(false); return;
+    try {
+      const { job } = await submitGeneration(kind, prompt.trim(), settings, requestId);
+      setNotice("Your job is running on the server. You can leave this page; it will appear in My Creations.");
+      const finished = await waitForJob(job.id);
+      if (finished.status === "completed") setComplete(true);
+      else if (finished.status === "failed") setError(finished.error_message || "The job failed. Please try again.");
+      else setNotice("Still working. Check My Creations in a minute.");
+      setRequestId(crypto.randomUUID());
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "The job could not be created.");
+    } finally {
+      setBusy(false);
     }
-    const { error: functionError } = await supabase.functions.invoke("mock-generation", { body: { jobId: (job as GenerationJob).id } });
-    if (functionError) { setError(`Job queued, but the mock worker could not finish it: ${functionError.message}`); setBusy(false); return; }
-    setComplete(true); setBusy(false);
   };
 
   return (
@@ -55,11 +65,12 @@ export function CreationStudioPage({ kind }: { kind: CreationKind }) {
             {!isImage && <div><label className="label" htmlFor="duration">Duration</label><select id="duration" className="field" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>{VIDEO_DURATIONS.map((seconds) => <option key={seconds} value={seconds}>{seconds} seconds</option>)}</select></div>}
           </div>
           <div className="mt-6 flex gap-3 rounded-xl border border-border bg-muted/60 p-4 text-xs leading-5 text-muted-foreground"><Info size={17} className="shrink-0 text-accent" /><p>Mock mode creates a job and a visual library placeholder so the workflow can be tested safely. It does not invoke an AI model or spend credits.</p></div>
+          {notice && !complete && !error && <p role="status" className="mt-5 rounded-xl border border-border bg-muted/60 p-4 text-sm text-muted-foreground">{notice}</p>}
           {error && <p role="alert" className="mt-5 rounded-xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">{error}</p>}
           {complete && <div role="status" className="mt-5 flex flex-col gap-3 rounded-xl border border-success/30 bg-success/10 p-4 text-sm text-success sm:flex-row sm:items-center sm:justify-between"><span className="flex items-center gap-2"><CheckCircle2 size={18} /> Mock creation added to your library.</span><button type="button" className="font-bold underline" onClick={() => navigate("/library")}>View creation</button></div>}
           <button className={`mt-7 w-full ${isImage ? "button-primary" : "button-secondary border-gold/40 text-gold"}`} disabled={busy}>{busy ? <><Loader2 size={17} className="animate-spin" /> Running mock job…</> : <>Create mock {kind} <ArrowRight size={17} /></>}</button>
         </form>
-        <aside className="panel h-fit overflow-hidden xl:sticky xl:top-8"><MockArtwork kind={kind} seed={prompt || style} /><div className="p-6"><p className="eyebrow">What happens next</p><ol className="mt-5 space-y-5">{["Your prompt is saved as a private queued job.", "The authenticated mock worker completes the job.", "A labelled placeholder appears in My Creations."].map((step, index) => <li key={step} className="flex gap-3 text-sm leading-6 text-muted-foreground"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border font-display text-[0.65rem] text-accent">{index + 1}</span>{step}</li>)}</ol><Link to="/library" className="mt-7 flex items-center gap-2 text-sm font-semibold text-accent">Open My Creations <ArrowRight size={15} /></Link></div></aside>
+        <aside className="panel h-fit overflow-hidden xl:sticky xl:top-8"><MockArtwork kind={kind} seed={prompt || style} /><div className="p-6"><p className="eyebrow">What happens next</p><ol className="mt-5 space-y-5">{["Your prompt is saved as a private queued job.", "A secure background worker completes the job, even if you close this page.", "A labelled placeholder appears in My Creations."].map((step, index) => <li key={step} className="flex gap-3 text-sm leading-6 text-muted-foreground"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border font-display text-[0.65rem] text-accent">{index + 1}</span>{step}</li>)}</ol><Link to="/library" className="mt-7 flex items-center gap-2 text-sm font-semibold text-accent">Open My Creations <ArrowRight size={15} /></Link></div></aside>
       </div>
     </>
   );

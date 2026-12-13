@@ -5,3 +5,11 @@ project_id = "gnei-ai-studio"
 [auth]
 site_url = "http://localhost:5173"
 additional_redirect_urls = ["http://localhost:5173/reset-password"]
+
+# These functions verify the caller's token themselves (works with the new
+# publishable/secret API keys), so the gateway check is turned off.
+[functions.submit-generation]
+verify_jwt = false
+
+[functions.delete-account]
+verify_jwt = false

@@ -22,6 +22,8 @@ export interface GenerationJob {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  provider: string;
+  started_at: string | null;
 }
 
 export interface Creation {
@@ -33,6 +35,9 @@ export interface Creation {
   prompt: string;
   result: { mock?: boolean; seed?: string; style?: string; aspectRatio?: string; duration?: number };
   is_favorite: boolean;
+  storage_path: string | null;
+  mime_type: string | null;
+  model: string | null;
   created_at: string;
   updated_at: string;
 }
