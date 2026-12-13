@@ -1,34 +1,33 @@
 # GNEI AI Studio
 
-Independent Phase 2 creator application from **GNEI AI Labs**.
+The GNEI AI Studio web application, owned by GNEI AI Labs. This repository is
+separate from the GNEI AI Labs website (`gnei-ai-labs`) and has its own
+Supabase project.
 
-## Included
-- React, Vite and TypeScript frontend with responsive navigation
-- Email/password registration, confirmation, login, logout and password recovery
-- Private creator profiles and account preferences
-- Image Studio and Video Studio with validated mock jobs
-- Private My Creations library with filters, favourites, details and deletion
-- Server-enforced user isolation and a read-only, role-gated admin dashboard
-- Lovable Cloud schema, RLS policies and authenticated mock-generation function
+**Current status:** generation is **mock only**. No AI model, GPU or payment
+service is connected yet. Nothing is deployed to production.
 
-No AI provider, payment service or GPU worker is connected.
+## What is here
 
-## Run locally
+| Path | What it is |
+|---|---|
+| `src/` | React + Vite + TypeScript + Tailwind front end |
+| `supabase/migrations/` | Database schema, security rules and storage bucket, in order |
+| `supabase/functions/submit-generation` | Creates a job (with limits) and runs it in the background |
+| `supabase/functions/delete-account` | Deletes a user's files and account |
+| `supabase/tests/` | Local SQL checks for limits, isolation and storage rules |
+| `docs/` | Setup, schema, migration, deployment notes |
 
-The app reads its public Cloud browser configuration from the project-level `.env` through `envDir` in `vite.config.ts`.
+## Quick start
 
 ```bash
-cd studio
+cp .env.example .env      # fill in your Supabase URL and publishable key
 bun install
-bun run dev
+bun run dev               # http://localhost:5173
 ```
 
-The independent development server uses port **5173**, leaving the marketing website's port 8080 unchanged.
+Checks: `bun run typecheck`, `bun run test`, `bun run build`, and
+`supabase/tests/run_local.sh` for the database rules.
 
-```bash
-bun run test
-bun run typecheck
-bun run build
-```
-
-See `docs/SETUP.md`, `docs/SCHEMA.md` and `docs/HOSTINGER.md` for full setup, access rules and deployment instructions.
+See [docs/SETUP.md](docs/SETUP.md) for the full setup and
+[docs/MIGRATION.md](docs/MIGRATION.md) for moving off Lovable Cloud.

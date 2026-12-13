@@ -4,7 +4,7 @@
 
 ### `public.profiles`
 One row per Studio account: `id`, `display_name`, optional `avatar_url`, `preferred_aspect_ratio`, `email_updates`, `created_at`, `updated_at`.
-- Creator: read, insert and update only their own profile.
+- Creator: read their own profile; update only `display_name`, `avatar_url`, `preferred_aspect_ratio`, `email_updates`. Suspension columns are admin/backend only. Profiles are created by the signup trigger.
 - Admin: read all profiles; no admin edit policy.
 - Anonymous: no grants or policies.
 
@@ -16,8 +16,8 @@ Separate role assignments using `admin` or `user`, unique per user/role.
 
 ### `public.generation_jobs`
 Private prompt jobs with `user_id`, `kind` (`image`/`video`), `prompt`, `status` (`queued`/`processing`/`completed`/`failed`), JSON `settings`, error and timestamp fields.
-- Creator: insert only their own `queued` jobs and read their own jobs.
-- Creator cannot advance job status through table grants.
+- Creator: read their own jobs. Jobs are created only through `create_generation_job()`, which checks sign-in, suspension, input, per-user and global daily limits, and the active-job cap, and is idempotent per request id.
+- Creator cannot insert or change jobs directly.
 - Admin: read all jobs.
 - Backend worker: full access for the authenticated mock transition.
 
@@ -31,7 +31,13 @@ Private library records with `user_id`, optional unique `job_id`, `kind`, `title
 ## Enforcement
 Every table has RLS enabled. Policies use `(select auth.uid())`; the `has_role` helper is `SECURITY DEFINER`, revoked from public/anonymous and granted only to authenticated/service roles. Indexes cover user-and-date library/job lookups and admin newest-first lists.
 
-The authoritative migration is `drizzle/migrations/0000_create_studio_foundation.sql`. Apply later schema changes through new migrations rather than editing applied history.
+### `public.admin_settings`
+Key/value settings. `generation_limits` holds the daily limits and the `generation_enabled` switch. Admins can read; only the backend can change.
+
+### Storage bucket `creations` (private)
+Files at `<user_id>/<file>`. Owners can read (through short-lived signed links) and delete their own files. Only the backend uploads.
+
+The authoritative migrations are in `supabase/migrations/`. Apply later schema changes through new migrations rather than editing applied history.
 
 ## Privacy and lifecycle
 Profiles and roles cascade on auth-account deletion. Jobs and creations reference `profiles` and cascade with that profile. No anonymous table grants exist. Email addresses remain in the managed auth system rather than being copied into public profiles.
