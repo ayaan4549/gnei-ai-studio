@@ -26,6 +26,9 @@ supabase link --project-ref <project-ref>
 supabase db push                 # applies supabase/migrations in order
 supabase functions deploy submit-generation
 supabase functions deploy delete-account
+supabase functions deploy generation-webhook
+supabase functions deploy reconcile-generations
+supabase functions deploy gpu-smoke-test
 ```
 
 Migrations:
@@ -36,6 +39,8 @@ Migrations:
 - Site URL: `http://localhost:5173` for development; `https://studio.gneiai.co.uk` only once deployment is approved.
 - Redirect URLs: add `<origin>/reset-password`.
 - Email confirmation: on. The built-in email sender is rate-limited and meant for testing; a real SMTP provider is needed before public launch.
+
+For custom SMTP email delivery (Resend), follow [EMAIL.md](./EMAIL.md). Configure this in the Supabase dashboard; no Resend secret belongs in the browser or repository.
 
 ## 4. First administrator
 After signing up, run once in the SQL editor:
